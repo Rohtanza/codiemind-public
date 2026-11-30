@@ -8,3 +8,5 @@ __pycache__/
 harness/runs/
 harness/out/
 extension/out/
+harness/sensitivity/out/
+harness/sensitivity/logs/

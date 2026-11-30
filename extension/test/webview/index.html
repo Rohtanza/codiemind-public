@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- Extension v0.3 Memories view: browser harness for the inline editor. Loads the real webview files
+     from extension/media, stubs the VS Code host (acquireVsCodeApi) with a fake that replies
+     like the extension host, runs checks.js and prints the result in #result.
+     Serve the repository root (python3 -m http.server 8765) and open
+     http://127.0.0.1:8765/extension/test/webview/index.html -->
+<html><head><meta charset="utf-8"><title>Memories view checks</title>
+<link rel="stylesheet" href="../../media/vendor/codicon.css">
+<link rel="stylesheet" href="../../media/base.css">
+<link rel="stylesheet" href="../../media/memory.css">
+<style>body{width:340px;background:#1f1f1f;color:#ccc;font-family:sans-serif;font-size:13px;--vscode-input-background:#2a2a2a;--vscode-input-foreground:#ddd;--vscode-focusBorder:#0078d4;--vscode-descriptionForeground:#999;--vscode-foreground:#ddd}#result{white-space:pre;font:12px monospace;color:#9f9}</style>
+<script>
+window.sent = [];
+let items = [
+  {id:'p1',kind:'preference',content:'Use axios, not fetch',rationale:null,category:'tool',scopeType:'project',importance:7,source:'explicit',createdAt:'2026-11-01T10:00:00'},
+  {id:'d1',kind:'decision',content:'Use PostgreSQL',rationale:'We need JSONB',category:'architecture',scopeType:'project',importance:6,source:'explicit',createdAt:'2026-11-02T10:00:00'}];
+let n = 0;
+const post = (m) => window.postMessage(m, '*');
+window.hostSend = (hl) => post({type:'data', items: JSON.parse(JSON.stringify(items)), connection:{connected:true}, highlightId: hl || null});
+// Fake host: answers 'ready' with the list; answers 'edit' like MemoryPanelProvider._edit (new id, old one removed),
+// or with a failure when the text contains "fail".
+window.acquireVsCodeApi = () => ({getState: () => ({}), setState() {}, postMessage(m) {
+  window.sent.push(m);
+  if (m.type === 'ready') hostSend();
+  if (m.type === 'edit') setTimeout(() => {
+    if (/fail/.test(m.content)) { post({type:'editResult', ok:false, error:'Could not save the change, the memory is unchanged. backend offline'}); return; }
+    const o = items.find((i) => i.id === m.id);
+    const nn = {...o, id: 'new' + (++n), content: m.content, importance: m.importance,
+                category: o.kind === 'decision' ? o.category : m.category, rationale: o.kind === 'decision' ? m.rationale : null,
+                createdAt: new Date().toISOString().slice(0, 19)};
+    items = items.filter((i) => i.id !== m.id).concat([nn]);
+    hostSend(nn.id); post({type:'editResult', ok:true});
+  }, 300);
+}});
+</script></head><body>
+<div class="toolbar"><div class="search"><span class="codicon codicon-search"></span><input id="search" type="text" placeholder="Search memories"></div>
+<div class="segmented" role="tablist" id="tabs"><button role="tab" data-kind="all" class="active">All <span class="count" id="count-all">0</span></button><button role="tab" data-kind="preference">Preferences <span class="count" id="count-preference">0</span></button><button role="tab" data-kind="decision">Decisions <span class="count" id="count-decision">0</span></button></div></div>
+<div class="offline" id="offline" hidden><span>Backend offline.</span><button class="link-btn" id="retry">Retry</button></div>
+<main class="list" id="list"></main>
+<div id="result">running…</div>
+<script src="../../media/memory.js"></script>
+<script src="checks.js"></script>
+</body></html>
