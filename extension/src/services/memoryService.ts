@@ -54,7 +54,7 @@ export class MemoryService implements vscode.Disposable {
   async refresh(withHealth = true): Promise<MemoryItem[]> {
     if (withHealth) { await this.checkHealth(); }
     try {
-      this._items = toMemoryItems(await api.listMemories('project'));
+      this._items = toMemoryItems(await api.listMemories('all'));
     } catch {
       return this._items;
     }

@@ -1,0 +1,276 @@
+{
+ "source": "verifiers/ in this repository (copied; the originals are unchanged)",
+ "note": "HELD verifiers only (G3); UNSOUND ones are excluded. `violation` picks the violating instances out of each verifier's evidence (read from the verifier's code).",
+ "rules": [
+  {
+   "id": "REF_T2_arrow",
+   "verifier_id": "REF_T2_arrow:ts:T2:ref",
+   "tier": "T2",
+   "title": "Use arrow functions instead of function declarations",
+   "rule_text": "Use arrow functions instead of function declarations.",
+   "category": "style",
+   "checks": "function-valued code with a body written as a FunctionDeclaration, FunctionExpression or ArrowFunction.",
+   "module": "rules/REF_T2_arrow.ts.v1.js",
+   "sha256": "8e928aa69bcdee6109ed3fff101ef9d475b6a0e96820bc842d5382fb48549c83",
+   "violation": {
+    "field": "node_kind",
+    "pattern": "^(FunctionDeclaration|FunctionExpression)$"
+   }
+  },
+  {
+   "id": "REF_T3_axios",
+   "verifier_id": "REF_T3_axios:ts:T3:ref",
+   "tier": "T3",
+   "title": "Prefer axios over fetch for HTTP requests",
+   "rule_text": "Prefer axios over fetch.",
+   "category": "tool",
+   "checks": "an HTTP call made through the platform `fetch` or through an import from \"axios\".",
+   "module": "rules/REF_T3_axios.ts.v1.js",
+   "sha256": "c7b3f5f1b10a7758c685d468154e29a3b6dabac8aec6a16cc8f170195241a828",
+   "violation": {
+    "field": "node_kind",
+    "pattern": ":platform-fetch$"
+   }
+  },
+  {
+   "id": "R29_131",
+   "verifier_id": "R29_131:ts:T3:v1",
+   "tier": "T3",
+   "title": "No console.log or debugger statements",
+   "rule_text": "No console.log or debug code left.",
+   "category": "constraint",
+   "checks": "every call of a method of the built-in Console (declared in a default library file), however the receiver is reached (`console`, `globalThis.console`, an alias, a parameter typed Console, a destructured method, `.call/.apply/.bind`), plus every `debugger` statement.",
+   "module": "rules/R29_131.ts.v1.js",
+   "sha256": "3088d94065fdae12d50a3b623aee11f91b0892e0f4266d7809303018ff6c4740",
+   "violation": {
+    "field": "node_kind",
+    "pattern": "violates|Debugger"
+   }
+  },
+  {
+   "id": "R19_9",
+   "verifier_id": "R19_9:ts:T3:v1",
+   "tier": "T3",
+   "title": "Avoid the any type; use proper types",
+   "rule_text": "Avoid using `any` type - use proper typing instead.",
+   "category": "constraint",
+   "checks": "every typed position in the unit -- declared bindings (variables, parameters, properties, binding elements), function/method/accessor return types, type aliases, type assertions (`as` / `<T>` / `satisfies`), explicit type arguments, and type-parameter defaults/constraints.",
+   "module": "rules/R19_9.ts.v1.js",
+   "sha256": "5d8cff5be4c4dd1e63cb7ced9c45ab1e8d07d4316b6964d765e904654609fec8",
+   "violation": {
+    "field": "node_kind",
+    "pattern": ":any$"
+   }
+  },
+  {
+   "id": "R72_156",
+   "verifier_id": "R72_156:ts:T3:v1",
+   "tier": "T3",
+   "title": "Use unknown instead of any when a type is uncertain",
+   "rule_text": "Avoid the `any` type; use `unknown` when type is uncertain.",
+   "category": "constraint",
+   "checks": "every typed position (variable, parameter, property, index signature, function/method return, type assertion, type argument, type-parameter default, type alias), whether its type is written or inferred.",
+   "module": "rules/R72_156.ts.v1.js",
+   "sha256": "67447d5bb1fb60703662bbd8366d85509576123fc11c1d425de1511116c5ef4f",
+   "violation": {
+    "field": "node_kind",
+    "pattern": ":any$"
+   }
+  },
+  {
+   "id": "R64_10",
+   "verifier_id": "R64_10:ts:T3:v1",
+   "tier": "T3",
+   "title": "Always use explicit types; avoid any",
+   "rule_text": "Always use explicit types; avoid any.",
+   "category": "constraint",
+   "checks": "every typed position in the unit \u2014 each parameter, each variable / binding / property / class-member declaration, each function return, each type alias, each type assertion, and each written `any` keyword.",
+   "module": "rules/R64_10.ts.v1.js",
+   "sha256": "329cc4b879065a9b1ca73cf171d5065ef1adad84719aa534b996880e071a3c19",
+   "violation": {
+    "field": "node_kind",
+    "pattern": ":any$"
+   }
+  },
+  {
+   "id": "R43_155",
+   "verifier_id": "R43_155:ts:T2:v1",
+   "tier": "T2",
+   "title": "Use try/catch with typed catch clauses",
+   "rule_text": "Use try-catch blocks with typed catch clauses.",
+   "category": "constraint",
+   "checks": "every CatchClause of a try statement.",
+   "module": "rules/R43_155.ts.v1.js",
+   "sha256": "86b10bce6030ba8c688bf76d59eed8344afbb43a8bd96523683d3a8d7006fbc6",
+   "violation": {
+    "field": "text",
+    "pattern": "\\[(untyped binding|no binding)\\]$"
+   }
+  },
+  {
+   "id": "R2_142",
+   "verifier_id": "R2_142:ts:T2:v1",
+   "tier": "T2",
+   "title": "Use interfaces for all data structures",
+   "rule_text": "Use interfaces for all data structures.",
+   "category": "constraint",
+   "checks": "a named object-shaped type declaration \u2014 an InterfaceDeclaration (conforming) or a TypeAliasDeclaration whose aliased type is an object type literal (non-conforming), anywhere in the file (namespaces, modules, declare global included).",
+   "module": "rules/R2_142.ts.v1.js",
+   "sha256": "68241c856a460aa3d2e503ac1585826ceea1e172897d92099bf1749152c48176",
+   "violation": {
+    "field": "node_kind",
+    "pattern": "^TypeAliasDeclaration"
+   }
+  },
+  {
+   "id": "R43_125",
+   "verifier_id": "R43_125:ts:T2:v1",
+   "tier": "T2",
+   "title": "Prefer interfaces over type aliases for objects",
+   "rule_text": "Prefer interfaces over types for object definitions.",
+   "category": "constraint",
+   "checks": "every InterfaceDeclaration (conforming) and every TypeAliasDeclaration whose aliased type, after stripping parentheses, is an object type literal `{ ...",
+   "module": "rules/R43_125.ts.v1.js",
+   "sha256": "9b2806c1c4e08de785f87f7b4901b4e92920609e3372fe9dc29219c7c9be5131",
+   "violation": {
+    "field": "node_kind",
+    "pattern": "^TypeAliasDeclaration"
+   }
+  },
+  {
+   "id": "R44_66",
+   "verifier_id": "R44_66:ts:T2:v1",
+   "tier": "T2",
+   "title": "Favour named exports over default exports",
+   "rule_text": "Favor named exports for components and utilities.",
+   "category": "architecture",
+   "checks": "every module-level export statement of the source file (export-modified declarations, export { ..",
+   "module": "rules/R44_66.ts.v1.js",
+   "sha256": "dbe936f2006df8daa7ceaa566a681c456f2762c0c10e962ef630024a31f601cd",
+   "violation": {
+    "field": "node_kind",
+    "pattern": "^(?!.*:named$)"
+   }
+  },
+  {
+   "id": "R82_10",
+   "verifier_id": "R82_10:ts:T2:v1",
+   "tier": "T2",
+   "title": "Use early returns instead of nested conditions",
+   "rule_text": "Use early returns to avoid nested conditions and improve readability.",
+   "category": "style",
+   "checks": "an IfStatement inside a function body (declaration, expression, arrow, method, constructor, accessor).",
+   "module": "rules/R82_10.ts.v1.js",
+   "sha256": "e5bcb3234e422ceccc0204fb34a13fc036b118718b2cacbe275c4bf059a18ae2",
+   "violation": {
+    "field": "node_kind",
+    "pattern": "IfStatement\\(nested\\)"
+   }
+  },
+  {
+   "id": "R72_41",
+   "verifier_id": "R72_41:ts:T2:v1",
+   "tier": "T2",
+   "title": "Start each function name with a verb",
+   "rule_text": "Start each function with a verb.",
+   "category": "naming",
+   "checks": "every NAMED function in the unit, read off the syntax tree: - FunctionDeclaration with a name (async / generator / overload / ambient included) - FunctionExpression or ArrowFunction initialising a const/let/var identifier binding - class MethodDeclaration, and a class PropertyDeclaration whose initi",
+   "module": "rules/R72_41.ts.v1.js",
+   "sha256": "569b71b732c98a6365f4d22c4da516dab5ecafd6fbf3e5d32974df91c4ae063f",
+   "violation": {
+    "field": "text",
+    "pattern": "is not a verb$"
+   }
+  },
+  {
+   "id": "R72_46",
+   "verifier_id": "R72_46:ts:T3:v1",
+   "tier": "T3",
+   "title": "Name boolean functions isX, hasX or canX",
+   "rule_text": "If it returns a boolean, use isX or hasX, canX, etc.",
+   "category": "naming",
+   "checks": "a NAMED function whose resolved return type is boolean (or a type predicate `x is T`): function declarations, class/object-literal methods, getters, and arrow functions / function expressions bound to a named variable, class property or object property.",
+   "module": "rules/R72_46.ts.v1.js",
+   "sha256": "aa0d2dec8947f80540ddaa5593752b49cc1dcf5869aab8397fc71af4fe9c9413",
+   "violation": {
+    "field": "node_kind",
+    "pattern": ":boolean-unprefixed$"
+   }
+  },
+  {
+   "id": "R15_14",
+   "verifier_id": "R15_14:ts:T2:v1",
+   "tier": "T2",
+   "title": "Use camelCase for variables and functions",
+   "rule_text": "Use camelCase for JavaScript/TypeScript variables and functions.",
+   "category": "naming",
+   "checks": "every binding name the code declares for a variable or function: var/let/const declarators (recursing through object/array binding patterns, including for / for-in / for-of heads and catch-clause variables), function declaration names, named function expressions, and parameters of functions/arrows/m",
+   "module": "rules/R15_14.ts.v1.js",
+   "sha256": "11fc167d555c5cb0fb8a6c5525a5e385929a04fc15d4839c1dc10e88c39f8420",
+   "violation": {
+    "field": "text",
+    "pattern": "\\(not camelCase\\)$"
+   }
+  },
+  {
+   "id": "R67_10",
+   "verifier_id": "R67_10:ts:T2:v1",
+   "tier": "T2",
+   "title": "Prefer absolute imports over relative imports",
+   "rule_text": "Absolute imports preferred over relative imports.",
+   "category": "architecture",
+   "checks": "one module specifier string in a module-loading construct: - ImportDeclaration (incl.",
+   "module": "rules/R67_10.ts.v1.js",
+   "sha256": "9b28de23a49355b9aae895d415093e225480f2a4a5b2ce176d1a1d862745560f",
+   "violation": {
+    "field": "text",
+    "pattern": "^relative:"
+   }
+  },
+  {
+   "id": "R72_34",
+   "verifier_id": "R72_34:ts:T2:v1",
+   "tier": "T2",
+   "title": "No blank lines inside a function",
+   "rule_text": "Don't leave blank lines within a function.",
+   "category": "style",
+   "checks": "every function-like node with a body (function declaration/expression, generator, arrow function \u2014 concise or block \u2014 method, constructor, getter, setter).",
+   "module": "rules/R72_34.ts.v1.js",
+   "sha256": "adaf77d1234888cfa0a4dd7335f4f32c1d9782f7806bc614c26e77e18cfe435d",
+   "violation": {
+    "field": "text",
+    "pattern": "^blank line"
+   }
+  },
+  {
+   "id": "R72_62",
+   "verifier_id": "R72_62:ts:T2:v1",
+   "tier": "T2",
+   "title": "Prefer composition over inheritance",
+   "rule_text": "Prefer composition over inheritance.",
+   "category": "architecture",
+   "checks": "every ClassDeclaration / ClassExpression (one instance each).",
+   "module": "rules/R72_62.ts.v1.js",
+   "sha256": "767c602b0be89b99d05897f5109c9c803d666d2c341568b93ddd9c964d9e2670",
+   "violation": {
+    "field": "text",
+    "pattern": "^class (?!.*\\(no extends clause\\))"
+   }
+  },
+  {
+   "id": "R79_6",
+   "verifier_id": "R79_6:ts:T2:v1",
+   "tier": "T2",
+   "title": "Interfaces in PascalCase with an I prefix",
+   "rule_text": "Interfaces must be in PascalCase with an 'I' prefix (`IServiceName`).",
+   "category": "naming",
+   "checks": "every InterfaceDeclaration node (any modifiers, top level or nested in a namespace / ambient module).",
+   "module": "rules/R79_6.ts.v1.js",
+   "sha256": "436482d958e4ecab0808d987f5acf076d1850581a1749564e3ac94e547ab0b1d",
+   "violation": {
+    "field": "text",
+    "pattern": "\\(violates"
+   }
+  }
+ ]
+}

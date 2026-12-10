@@ -15,6 +15,7 @@
 <p align="center">
   <a href="#overview">Overview</a> ·
   <a href="#architecture">Architecture</a> ·
+  <a href="#codiemind-v04">v0.4</a> ·
   <a href="#how-a-reply-is-scored">Scoring</a> ·
   <a href="#the-benchmark">Benchmark</a> ·
   <a href="#results">Results</a> ·
@@ -53,9 +54,12 @@ the code itself.
 
 ```mermaid
 flowchart LR
-    ext["VS Code extension<br/>chat and Memories views"] -- HTTP --> api["FastAPI routers<br/>/chat · /memory · /context"]
+    ext["VS Code extension<br/>chat · Memories · Insights"] -- HTTP --> api["FastAPI routers<br/>/chat · /memory · /context · /check · /code"]
+    ext --> chk["Check File<br/>18 bundled verifiers, run locally"]
+    api --> conf["Conflict check<br/>on every save"]
     api --> svc["Chat service<br/>relevance scorer · prompt assembler"]
     svc <--> vec[("ChromaDB<br/>cosine vectors")]
+    svc <--> code[("Code Memory<br/>project functions and classes")]
     api <--> db[("SQLite<br/>preferences · decisions · conversations")]
     svc --> llm["LLM client<br/>temperature 0 · fixed seed"]
     harness["Benchmark harness<br/>arms A · B · C"] -- HTTP --> api
@@ -64,9 +68,9 @@ flowchart LR
     classDef core fill:#0f2616,stroke:#1B891B,color:#e6edf3
     classDef store fill:#161b22,stroke:#30363d,color:#e6edf3
     classDef eval fill:#0d1117,stroke:#79c0ff,color:#e6edf3
-    class ext,api,svc,llm core
-    class vec,db store
-    class harness,inst eval
+    class ext,api,svc,llm,conf core
+    class vec,db,code store
+    class harness,inst,chk eval
 ```
 
 Each stored preference is ranked by a fixed weighted sum of relevance (cosine similarity to the
@@ -200,12 +204,39 @@ rule as its verifier reads it. On the 14 faithful rules alone, the H1 estimate s
 size (+27.1 points), but with a third of the rules its interval, [−6.5, +61.9], is wide enough to
 include zero.
 
+## CodieMind v0.4
+
+The extension and backend were extended after the study into a full product. **The study's numbers
+come from the measured version, tagged [`v0.3-study`](https://github.com/Rohtanza/codiemind-public/tree/v0.3-study). No result on this
+page uses v0.4.** The new features act only when pins, scopes or Code Memory are used, and the
+backend's original tests pass unchanged.
+
+| feature | what it does |
+|---|---|
+| **Conflicts and duplicates** | Every new memory is checked against the stored ones first, by a rule detector plus the model. A conflict card shows the clashing memory and its reason, and offers Replace, Scope it…, Keep both or Cancel. |
+| **Scopes** | `@remember [src/web/**] Use fetch` applies a preference to part of the project. There it is always included and overrides conflicting project-wide preferences and decisions, and the reply says what it overrode. |
+| **Code Memory** | *Build Code Memory* indexes the project's functions, classes, interfaces and types. The three closest go straight into the prompt's code slot, so answers reuse the project's own names. Saving a file re-indexes just that file. |
+| **Check File** | Runs the verifier of every checkable preference on the open file, using the 18 bundled rules in [`extension/verifiers/`](extension/verifiers), sandboxed with `node --permission`, with no model call. Violations appear as editor warnings. |
+| **Retrieval you can see** | Under each reply: the memories in context, which ones it cited, and the code snippets used. Hovering a memory shows its relevance, importance and recency. **Pin** keeps a preference in every prompt. |
+| **Rule files** | Import `.cursorrules`, `CLAUDE.md`, `AGENTS.md`, `.windsurfrules` or Copilot instructions as memories, checked for conflicts on the way in. Export memories back to any of them. |
+| **Apply with diff** | A reply's code is shown as a diff first. A function the file already has is replaced by name. New functions and missing imports are added. |
+| **Memory insights** | Counts, checkable preferences, unresolved conflicts, most-used and never-used memories, Code Memory size and the last rule check. |
+
+```bash
+cd backend && uv run --frozen python -m pytest -q          # backend, including the v0.4 tests
+cd extension && npm install && npm run compile
+(cd verifiers && npm ci) && node test/test_rule_library.js  # every bundled verifier against its fixtures
+node test/test_rule_files.js && node test/test_smart_apply.js && node test/test_code_memory.js
+```
+
+See [`extension/README.md`](extension/README.md) and [`extension/CHANGELOG.md`](extension/CHANGELOG.md).
+
 ## Repository layout
 
 | path | contents |
 |---|---|
 | [`backend/`](backend) | FastAPI service: preference store, relevance scorer, prompt assembler, LLM client, tests |
-| [`extension/`](extension) | VS Code extension. [`extension/test/`](extension/test) holds the edit-handler and Memories-view tests |
+| [`extension/`](extension) | VS Code extension (v0.4). [`extension/verifiers/`](extension/verifiers) holds the 18 bundled rule verifiers. [`extension/test/`](extension/test) holds the extension tests |
 | [`verifiers/`](verifiers) | extraction, compile gate, 52 rule verifiers with fixtures, registry, instrument tests |
 | [`benchmark/`](benchmark) | the 135 cases, the distractor preference store and the fixed filler sessions |
 | [`harness/`](harness) | runner, self-test, run audit, analysis, diagnostics, and [`harness/sensitivity/`](harness/sensitivity) for the 4,096-token rerun |
@@ -229,6 +260,7 @@ cd extension && npm install && npm run compile     # then press F5 in VS Code
 | `@memories` | lists what is stored |
 | `@forget <id>` | deletes an entry |
 | `@context` | shows the assembled prompt, slot by slot, with its token use |
+| `@remember [glob] <preference>` | stores a preference for part of the project only |
 | anything else | a code request |
 
 The Memories view lists stored preferences and decisions with search, inline editing and deletion.

@@ -36,6 +36,8 @@ class ChatService:
         session_id: str | None = None,
         history_enabled: bool | None = None,
         static_preferences: str | None = None,
+        pinned_ids: list[str] | None = None,
+        code_workspace: str | None = None,
     ) -> dict:
         """Run the full pipeline and return a ChatResponse-shaped dict."""
         retriever = DecisionRetriever(self._llm, self._session)
@@ -44,8 +46,20 @@ class ChatService:
         scored_prefs = []
         if static_preferences is None:
             scorer = PreferenceScorer(self._llm, self._session)
-            scored_prefs = await scorer.score(query, top_k=5)
+            scored_prefs = await scorer.score(query, top_k=5, pinned_ids=frozenset(pinned_ids or ()),
+                                              file_path=file_path)
+        scored_prefs, overridden = _apply_scopes(scored_prefs)
         decisions = await retriever.retrieve(query, top_k=3)
+        decisions, overridden_decs = _override_decisions(scored_prefs, decisions)
+        overridden += overridden_decs
+        code_chunks = []
+        if code_workspace:                                   # v0.4 Code Memory
+            from app import code_memory
+            try:
+                code_chunks = code_memory.search(await self._llm.generate_embedding(query), code_workspace, k=3,
+                                                 prefer_path=file_path)
+            except Exception:                                # an empty or missing index is not an error
+                code_chunks = []
 
         history_pairs = await self._history_pairs(session_id, history_enabled)
 
@@ -55,6 +69,7 @@ class ChatService:
             decisions=decisions,
             history=history_pairs,
             static_preferences=static_preferences,
+            code_chunks=code_chunks or None,
         )
 
         now = datetime.now(timezone.utc)
@@ -88,6 +103,15 @@ class ChatService:
             "applied_decision_ids": applied_dec_ids,
             "prompt_breakdown": breakdown,
             "llm_call": llm_call,
+            # v0.4 F6: why each preference was chosen (weights fixed a priori, not tuned)
+            "code_chunks": [{"id": c.id, "path": c.path, "name": c.name, "kind": c.kind, "start": c.start,
+                             "end": c.end, "similarity": c.similarity} for c in code_chunks],
+            "overridden": overridden,
+            "retrieval": [
+                {"id": s.preference.id, "score": round(s.score, 4), "relevance": round(s.relevance, 4),
+                 "importance": round(s.importance, 4), "recency": round(s.recency, 4), "pinned": s.pinned}
+                for s in scored_prefs
+            ],
         }
 
     async def handle_query_with_placement(
@@ -209,3 +233,40 @@ class ChatService:
         )
         self._session.add(turn)
         await self._session.commit()
+
+
+def _apply_scopes(scored: list) -> tuple[list, list[dict]]:
+    """v0.4 scopes, narrower wins: a selected path-scoped preference removes the selected
+    project-wide preferences it conflicts with (rule check), for the file being worked on."""
+    from app.services.conflict_checker import rule_relations
+    scoped = [s for s in scored if getattr(s.preference, "scope_type", "project") == "path"]
+    if not scoped:
+        return scored, []
+    project = [s for s in scored if getattr(s.preference, "scope_type", "project") != "path"]
+    drop: dict[str, dict] = {}
+    for sp in scoped:
+        for r in rule_relations(sp.preference.content, [(p.preference.id, p.preference.content) for p in project]):
+            if r.relation == "conflict" and r.other_id not in drop:
+                loser = next(p for p in project if p.preference.id == r.other_id)
+                drop[r.other_id] = {"id": r.other_id, "content": loser.preference.content,
+                                    "by_id": sp.preference.id, "by_content": sp.preference.content,
+                                    "scope_path": sp.preference.scope_path}
+    return [s for s in scored if s.preference.id not in drop], list(drop.values())
+
+
+def _override_decisions(scored: list, decisions: list) -> tuple[list, list[dict]]:
+    """v0.4 scopes: a selected path-scoped preference also overrides the decisions it conflicts with
+    for this file (a decision is project-wide; the scoped preference was written for this place)."""
+    from app.services.conflict_checker import rule_relations
+    scoped = [s for s in scored if getattr(s.preference, "scope_type", "project") == "path"]
+    if not scoped or not decisions:
+        return decisions, []
+    drop: dict[str, dict] = {}
+    for sp in scoped:
+        for r in rule_relations(sp.preference.content, [(d.id, f"{d.content} because {d.rationale}") for d in decisions]):
+            if r.relation == "conflict" and r.other_id not in drop:
+                d = next(x for x in decisions if x.id == r.other_id)
+                drop[r.other_id] = {"id": d.id, "content": d.content, "by_id": sp.preference.id,
+                                    "by_content": sp.preference.content, "scope_path": sp.preference.scope_path}
+    return [d for d in decisions if d.id not in drop], list(drop.values())
+

@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
 import * as api from '../api/client';
 import { MemoryService } from '../services/memoryService';
+import { Pins } from '../services/pins';
+import { RuleChecker } from '../services/ruleChecker';
 import { webviewHtml } from '../utils/helpers';
 
 export class MemoryPanelProvider implements vscode.WebviewViewProvider {
@@ -10,8 +12,14 @@ export class MemoryPanelProvider implements vscode.WebviewViewProvider {
   private _ready = false;
   private _highlightId: string | null = null;
 
-  constructor(private readonly _extensionUri: vscode.Uri, private readonly _memory: MemoryService) {
-    _memory.onDidChangeMemories(() => this._sendData());
+  constructor(
+    private readonly _extensionUri: vscode.Uri,
+    private readonly _memory: MemoryService,
+    private readonly _pins: Pins,
+    private readonly _rules: RuleChecker,
+  ) {
+    _memory.onDidChangeMemories(items => { void _pins.prune(new Set(items.map(i => i.id))); this._sendData(); });
+    _pins.onDidChange(() => this._sendData());
     _memory.onDidChangeConnection(() => this._sendData());
   }
 
@@ -51,6 +59,11 @@ export class MemoryPanelProvider implements vscode.WebviewViewProvider {
         case 'refresh':
           await this._memory.refresh();
           break;
+        case 'pin': {
+          const on = await this._pins.toggle(String(data.id));
+          vscode.window.setStatusBarMessage(on ? '$(pinned) Pinned: always in the prompt' : '$(pin) Unpinned', 2500);
+          break;
+        }
       }
     });
   }
@@ -79,7 +92,7 @@ export class MemoryPanelProvider implements vscode.WebviewViewProvider {
         newId = (await api.decide({ content, rationale, scope_type: old.scopeType, importance })).id;
       } else {
         newId = (await api.remember({
-          content, importance, scope_type: old.scopeType, source: old.source,
+          content, importance, scope_type: old.scopeType, scope_path: old.scopePath ?? null, source: old.source,
           category: String(data.category ?? old.category),
         })).id;
       }
@@ -111,6 +124,8 @@ export class MemoryPanelProvider implements vscode.WebviewViewProvider {
     void this._view.webview.postMessage({
       type: 'data',
       items: this._memory.items,
+      pinned: this._pins.ids(),
+      checkable: Object.fromEntries(this._rules.checkable(this._memory.items).map(c => [c.memory.id, c.rule.tier])),
       connection: this._memory.connection,
       highlightId: this._highlightId,
     });

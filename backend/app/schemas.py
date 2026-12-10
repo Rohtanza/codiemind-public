@@ -18,6 +18,7 @@ class PreferenceCategory(str, Enum):
 
 class PreferenceScope(str, Enum):
     PROJECT = "project"
+    PATH = "path"          # v0.4: applies to files matching scope_path (a glob such as src/web/**)
 
 
 class PreferenceSource(str, Enum):
@@ -78,6 +79,7 @@ class PreferenceItem(BaseModel):
     content: str
     category: PreferenceCategory
     scope_type: PreferenceScope
+    scope_path: str | None = None
     importance: int
     source: PreferenceSource
     created_at: datetime
@@ -113,6 +115,10 @@ class ChatRequest(BaseModel):
     # file, injected whole in place of retrieval. Mutually exclusive with a
     # non-empty preference store.
     static_preferences: str | None = Field(default=None, max_length=200_000)
+    # v0.4 F7: preferences the developer pinned; always placed in the prompt.
+    pinned_preference_ids: list[str] | None = Field(default=None, max_length=20)
+    # v0.4 Code Memory: fill slot 4 with the closest code of this workspace
+    code_workspace: str | None = Field(default=None, max_length=200)
 
 
 class SlotBreakdown(BaseModel):
@@ -154,9 +160,22 @@ class LLMCallRecord(BaseModel):
     timestamp: str
 
 
+class RetrievalScore(BaseModel):
+    """v0.4 F6: one retrieved preference's score and its three weighted parts."""
+    id: str
+    score: float
+    relevance: float
+    importance: float
+    recency: float
+    pinned: bool = False
+
+
 class ChatResponse(BaseModel):
     text: str
     applied_preference_ids: list[str]
     applied_decision_ids: list[str]
     prompt_breakdown: PromptBreakdown
     llm_call: LLMCallRecord | None = None
+    retrieval: list[RetrievalScore] = []
+    code_chunks: list[dict] = []          # v0.4: code placed in slot 4 (path, name, kind, lines, similarity)
+    overridden: list[dict] = []           # v0.4: project preferences overridden by a scoped one for this file

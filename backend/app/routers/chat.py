@@ -37,6 +37,8 @@ async def chat(
             session_id=payload.session_id,
             history_enabled=payload.history_enabled,
             static_preferences=payload.static_preferences,
+            pinned_ids=payload.pinned_preference_ids,
+            code_workspace=payload.code_workspace,
         )
     except Exception as exc:
         raise HTTPException(
@@ -94,4 +96,7 @@ def _build_response(result: dict, bd: dict) -> ChatResponse:
         llm_call=(
             LLMCallRecord(**result["llm_call"]) if result.get("llm_call") else None
         ),
+        retrieval=result.get("retrieval", []),
+        code_chunks=result.get("code_chunks", []),
+        overridden=result.get("overridden", []),
     )

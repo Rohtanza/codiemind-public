@@ -179,3 +179,14 @@ body { padding: 0 0 12px; }
 .mem-edit .hint { margin-left: auto; font-size: 10.5px; color: var(--cm-muted); }
 .mem-edit.saving { opacity: 0.6; }
 .mem-card:has(.mem-edit) .mem-actions { opacity: 1; }
+
+/* v0.4: pinned and checkable badges */
+.mem-kind .badge { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; padding: 0 6px; border-radius: 8px;
+  font-size: 10px; letter-spacing: 0; text-transform: none; border: 1px solid var(--cm-border); }
+.mem-kind .badge .codicon { font-size: 11px; }
+.mem-kind .badge.pin { color: var(--cm-accent); border-color: var(--cm-accent-line); background: var(--cm-accent-soft); }
+.mem-kind .badge.check { color: var(--cm-muted); }
+.mem-card.pinned { border-color: var(--cm-accent-line); }
+.icon-btn.on .codicon { color: var(--cm-accent); }
+.chip.scope { display: inline-flex; gap: 3px; align-items: center; }
+.chip.scope .codicon { font-size: 11px; }

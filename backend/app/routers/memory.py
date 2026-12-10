@@ -44,6 +44,8 @@ async def remember(
     llm: LLMClient = Depends(get_llm_client),
 ) -> RememberResponse:
     """Persist a preference and its embedding to SQLite + ChromaDB."""
+    if payload.scope_type == PreferenceScope.PATH and not (payload.scope_path or "").strip():
+        raise HTTPException(status_code=422, detail="A path-scoped preference needs scope_path, e.g. src/web/**")
     try:
         embedding = await llm.generate_embedding(payload.content)
     except Exception as exc:
@@ -178,15 +180,13 @@ async def list_memories(
     scope: str = "project",
     session: AsyncSession = Depends(get_session),
 ) -> ListMemoriesResponse:
-    """Return all preferences and decisions grouped by scope."""
-    pref_result = await session.execute(
-        select(Preference).where(Preference.scope_type == scope)
-    )
+    """Return preferences and decisions of one scope, or every scope with scope=all (v0.4)."""
+    q = select(Preference)
+    pref_result = await session.execute(q if scope == "all" else q.where(Preference.scope_type == scope))
     prefs = pref_result.scalars().all()
 
-    dec_result = await session.execute(
-        select(Decision).where(Decision.scope_type == scope)
-    )
+    dq = select(Decision)
+    dec_result = await session.execute(dq if scope == "all" else dq.where(Decision.scope_type == scope))
     decs = dec_result.scalars().all()
 
     return ListMemoriesResponse(
@@ -196,6 +196,7 @@ async def list_memories(
                 content=p.content,
                 category=PreferenceCategory(p.category),
                 scope_type=PreferenceScope(p.scope_type),
+                scope_path=p.scope_path,
                 importance=p.importance,
                 source=PreferenceSource(p.source),
                 created_at=p.created_at,

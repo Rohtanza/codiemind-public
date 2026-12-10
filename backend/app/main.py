@@ -7,7 +7,7 @@ from fastapi import FastAPI
 
 from app.config import settings
 from app.db import init_db
-from app.routers import admin, chat, context, memory
+from app.routers import admin, chat, check, code, context, memory
 
 
 @asynccontextmanager
@@ -36,6 +36,8 @@ app = FastAPI(
 )
 
 app.include_router(memory.router)
+app.include_router(check.router)
+app.include_router(code.router)
 app.include_router(chat.router)
 app.include_router(context.router)
 app.include_router(admin.router)

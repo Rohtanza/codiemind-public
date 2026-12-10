@@ -1,15 +1,20 @@
 {
   "name": "codiemind",
   "displayName": "CodieMind",
-  "description": "A coding assistant that remembers your preferences and decisions across sessions",
-  "version": "0.3.0",
+  "description": "Dual memory for your coding assistant: preferences and decisions remembered across sessions, conflicts caught, code checked against your rules, and your project's own code in every prompt.",
+  "version": "0.4.0",
   "publisher": "codiemind",
   "icon": "media/icon.png",
   "engines": {
     "vscode": "^1.85.0"
   },
-  "categories": ["AI", "Programming Languages", "Other"],
+  "categories": [
+    "AI",
+    "Programming Languages",
+    "Other"
+  ],
   "activationEvents": [
+    "onStartupFinished",
     "onView:codiemind.chatPanel",
     "onView:codiemind.memoryPanel"
   ],
@@ -62,6 +67,52 @@
         "title": "Show Memories",
         "category": "CodieMind",
         "icon": "$(database)"
+      },
+      {
+        "command": "codiemind.ruleLibrary",
+        "title": "Open Rule Library",
+        "category": "CodieMind",
+        "icon": "$(library)"
+      },
+      {
+        "command": "codiemind.checkFile",
+        "title": "Check File Against My Preferences",
+        "category": "CodieMind",
+        "icon": "$(pass)"
+      },
+      {
+        "command": "codiemind.importRules",
+        "title": "Import Rules from a Rule File",
+        "category": "CodieMind",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "codiemind.exportRules",
+        "title": "Export Memories as a Rule File",
+        "category": "CodieMind",
+        "icon": "$(export)"
+      },
+      {
+        "command": "codiemind.insights",
+        "title": "Show Memory Insights",
+        "category": "CodieMind",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "codiemind.applyCode",
+        "title": "Apply Code with Diff",
+        "category": "CodieMind"
+      },
+      {
+        "command": "codiemind.indexWorkspace",
+        "title": "Build Code Memory for This Workspace",
+        "category": "CodieMind",
+        "icon": "$(symbol-method)"
+      },
+      {
+        "command": "codiemind.clearCodeMemory",
+        "title": "Clear Code Memory",
+        "category": "CodieMind"
       }
     ],
     "menus": {
@@ -80,6 +131,31 @@
           "command": "codiemind.refreshMemories",
           "when": "view == codiemind.memoryPanel",
           "group": "navigation@1"
+        },
+        {
+          "command": "codiemind.ruleLibrary",
+          "when": "view == codiemind.memoryPanel",
+          "group": "navigation@0"
+        },
+        {
+          "command": "codiemind.importRules",
+          "when": "view == codiemind.memoryPanel",
+          "group": "navigation@2"
+        },
+        {
+          "command": "codiemind.exportRules",
+          "when": "view == codiemind.memoryPanel",
+          "group": "navigation@3"
+        },
+        {
+          "command": "codiemind.insights",
+          "when": "view == codiemind.memoryPanel",
+          "group": "navigation@4"
+        },
+        {
+          "command": "codiemind.indexWorkspace",
+          "when": "view == codiemind.memoryPanel",
+          "group": "navigation@5"
         }
       ],
       "editor/context": [
@@ -87,12 +163,35 @@
           "command": "codiemind.askAboutSelection",
           "when": "editorHasSelection",
           "group": "codiemind@1"
+        },
+        {
+          "command": "codiemind.checkFile",
+          "when": "resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact)$/",
+          "group": "codiemind@2"
         }
       ],
       "commandPalette": [
         {
           "command": "codiemind.askAboutSelection",
           "when": "editorHasSelection"
+        },
+        {
+          "command": "codiemind.applyCode",
+          "when": "false"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "codiemind.checkFile",
+          "when": "resourceLangId =~ /^(typescript|typescriptreact|javascript|javascriptreact)$/",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "codiemind.importRules",
+          "when": "resourceFilename =~ /^(\\.cursorrules|AGENTS\\.md|CLAUDE\\.md|\\.windsurfrules|copilot-instructions\\.md)$/",
+          "group": "codiemind@1"
         }
       ]
     },
@@ -103,9 +202,63 @@
           "type": "string",
           "default": "http://localhost:8000",
           "description": "CodieMind backend URL"
+        },
+        "codiemind.codeMemory.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Put the project code closest to each request into the prompt (Code Memory)."
         }
       }
-    }
+    },
+    "walkthroughs": [
+      {
+        "id": "codiemind.start",
+        "title": "Get started with CodieMind",
+        "description": "Memory for your coding preferences: remembered across sessions, checked for conflicts, verified in your code.",
+        "steps": [
+          {
+            "id": "connect",
+            "title": "Connect the local backend",
+            "description": "CodieMind stores memories locally.\n[Check connection](command:codiemind.refreshMemories)",
+            "media": {
+              "markdown": "media/walkthrough/connect.md"
+            }
+          },
+          {
+            "id": "remember",
+            "title": "Remember a preference",
+            "description": "Use @remember and @decide in the chat; conflicts are caught before saving.\n[Open chat](command:codiemind.chatPanel.focus)",
+            "media": {
+              "markdown": "media/walkthrough/remember.md"
+            }
+          },
+          {
+            "id": "import",
+            "title": "Import your rule file or use the library",
+            "description": "Turn .cursorrules, CLAUDE.md or AGENTS.md into memories.\n[Import rules](command:codiemind.importRules)\n[Rule library](command:codiemind.ruleLibrary)",
+            "media": {
+              "markdown": "media/walkthrough/import.md"
+            }
+          },
+          {
+            "id": "check",
+            "title": "Check a file against your preferences",
+            "description": "Program analysis, not a model, decides.\n[Check the open file](command:codiemind.checkFile)",
+            "media": {
+              "markdown": "media/walkthrough/check.md"
+            }
+          },
+          {
+            "id": "insights",
+            "title": "See your memory insights",
+            "description": "What is remembered, what is used, what conflicts.\n[Show insights](command:codiemind.insights)",
+            "media": {
+              "markdown": "media/walkthrough/insights.md"
+            }
+          }
+        ]
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",

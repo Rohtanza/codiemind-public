@@ -24,6 +24,7 @@ export function toMemoryItems(list: ListMemoriesResponse): MemoryItem[] {
       rationale: null,
       category: p.category,
       scopeType: p.scope_type,
+      scopePath: p.scope_path ?? null,
       importance: p.importance,
       source: p.source,
       createdAt: p.created_at,

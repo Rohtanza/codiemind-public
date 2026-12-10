@@ -73,6 +73,7 @@ export interface PreferenceItem {
   content: string;
   category: string;
   scope_type: string;
+  scope_path?: string | null;
   importance: number;
   source: string;
   created_at: string;
@@ -111,6 +112,34 @@ export interface ChatResponse {
   applied_preference_ids: string[];
   applied_decision_ids: string[];
   prompt_breakdown: PromptBreakdown;
+  retrieval?: RetrievalScore[];
+  code_chunks?: CodeChunkRef[];
+  overridden?: { id: string; content: string; by_id: string; by_content: string; scope_path: string }[];
+}
+
+/** v0.4 Code Memory: a chunk of project code placed in prompt slot 4. */
+export interface CodeChunkRef { id: string; path: string; name: string; kind: string; start: number; end: number; similarity: number }
+
+export interface CodeFile { path: string; language: string; chunks: { name: string; kind: string; start: number; end: number; text: string }[] }
+
+export async function codeIndex(workspace: string, files: CodeFile[]): Promise<{ added: number; kept: number; removed: number; chunks: number; files: number; chunks_total?: number }> {
+  return request('POST', '/code/index', { workspace, files });
+}
+export async function codeRemove(workspace: string, paths: string[] | null): Promise<{ removed: number; chunks: number; files: number }> {
+  return request('POST', '/code/remove', { workspace, paths });
+}
+export async function codeStats(workspace: string): Promise<{ chunks: number; files: number }> {
+  return request('GET', `/code/stats?workspace=${encodeURIComponent(workspace)}`);
+}
+
+/** v0.4 F6: why a preference was chosen; score = 0.5 relevance + 0.3 importance + 0.2 recency. */
+export interface RetrievalScore {
+  id: string;
+  score: number;
+  relevance: number;
+  importance: number;
+  recency: number;
+  pinned: boolean;
 }
 
 export interface HealthResponse {
@@ -125,6 +154,7 @@ export async function remember(req: {
   content: string;
   category?: string;
   scope_type?: string;
+  scope_path?: string | null;
   importance?: number;
   source?: string;
 }): Promise<RememberResponse> {
@@ -140,11 +170,48 @@ export async function decide(req: {
   return request<DecideResponse>('POST', '/memory/decide', req);
 }
 
+export interface CheckFinding {
+  id: string;
+  kind: 'preference' | 'decision';
+  content: string;
+  rationale: string | null;
+  relation: 'conflict' | 'duplicate';
+  reason: string;
+  similarity: number | null;
+  source: 'model' | 'rules';
+}
+
+export interface CheckResponse {
+  findings: CheckFinding[];
+  checked: number;
+  model_used: boolean;
+}
+
+/** v0.4: conflict and duplicate check before storing a memory (read-only on the backend). */
+export async function checkMemory(req: {
+  content: string;
+  kind: 'preference' | 'decision';
+  rationale?: string;
+  use_model?: boolean;
+}): Promise<CheckResponse> {
+  return request<CheckResponse>('POST', '/memory/check', req);
+}
+
+export interface ConflictScan {
+  pairs: { a_id: string; a_content: string; b_id: string; b_content: string; relation: 'conflict' | 'duplicate'; reason: string }[];
+  memories: number;
+}
+
+/** v0.4 F5: unresolved conflicts among stored memories (rule check, no model). */
+export async function scanConflicts(): Promise<ConflictScan> {
+  return request<ConflictScan>('GET', '/memory/conflicts');
+}
+
 export async function forget(id: string): Promise<ForgetResponse> {
   return request<ForgetResponse>('DELETE', `/memory/forget/${id}`);
 }
 
-export async function listMemories(scope: string = 'project'): Promise<ListMemoriesResponse> {
+export async function listMemories(scope: string = 'all'): Promise<ListMemoriesResponse> {
   return request<ListMemoriesResponse>('GET', `/memory/list?scope=${encodeURIComponent(scope)}`);
 }
 
@@ -152,6 +219,8 @@ export async function chat(req: {
   query: string;
   file_path?: string;
   session_id?: string;
+  pinned_preference_ids?: string[];
+  code_workspace?: string;
 }): Promise<ChatResponse> {
   return request<ChatResponse>('POST', '/chat', req);
 }

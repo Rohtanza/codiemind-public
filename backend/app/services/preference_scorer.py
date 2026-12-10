@@ -1,6 +1,8 @@
 """Score and rank preferences by recency, importance, and semantic relevance."""
 from __future__ import annotations
 
+import re
+
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -25,6 +27,47 @@ class ScoredPreference:
     relevance: float
     importance: float
     recency: float
+    pinned: bool = False
+
+
+def glob_match(pattern: str, path: str) -> bool:
+    """Match a workspace-relative path against a glob: ** spans folders, * and ? stay inside one."""
+    pattern = pattern.strip().lstrip("./").replace("\\", "/")
+    path = path.replace("\\", "/").lstrip("./")
+    if not pattern:
+        return False
+    if pattern.endswith("/"):
+        pattern += "**"
+    rx, i = "", 0
+    while i < len(pattern):
+        if pattern.startswith("**/", i):
+            rx += "(?:.*/)?"; i += 3
+        elif pattern.startswith("**", i):
+            rx += ".*"; i += 2
+        elif pattern[i] == "*":
+            rx += "[^/]*"; i += 1
+        elif pattern[i] == "?":
+            rx += "[^/]"; i += 1
+        else:
+            rx += re.escape(pattern[i]); i += 1
+    return re.fullmatch(rx, path) is not None
+
+
+def select_top(scored: list[ScoredPreference], top_k: int, pinned_ids: frozenset[str] | set[str] = frozenset()) -> list[ScoredPreference]:
+    """The preferences that go into the prompt (v0.4 F7).
+
+    Without pins this is exactly the highest `top_k` scores, as measured in Stage 6. Pinned
+    preferences are always included (marked `pinned`), ahead of the rest, and the remaining
+    places go to the highest scores; pins beyond `top_k` are all kept.
+    """
+    ranked = sorted(scored, key=lambda s: s.score, reverse=True)
+    if not pinned_ids:
+        return ranked[:top_k]
+    pins = [s for s in ranked if s.preference.id in pinned_ids]
+    for s in pins:
+        s.pinned = True
+    rest = [s for s in ranked if s.preference.id not in pinned_ids]
+    return pins + rest[: max(0, top_k - len(pins))]
 
 
 class PreferenceScorer:
@@ -39,15 +82,21 @@ class PreferenceScorer:
         query: str,
         scope_type: str = "project",
         top_k: int = 5,
+        pinned_ids: frozenset[str] | set[str] = frozenset(),
+        file_path: str | None = None,
     ) -> list[ScoredPreference]:
-        """Return the top-K scored preferences for the given query."""
+        """Return the top-K scored preferences for the given query (plus any pinned ones)."""
         collection = get_preferences_collection()
         count = collection.count()
         if count == 0:
             return []
 
         embedding = await self._llm.generate_embedding(query)
-        n_results = min(20, count)
+        # pinned and path-scoped preferences may lie outside the 20 nearest, so when either exists
+        # every preference is scored; a store with neither is ranked exactly as measured in Stage 6
+        has_scoped = bool(collection.get(where={"scope_type": "path"}, limit=1)["ids"])
+        n_results = count if (pinned_ids or has_scoped) else min(20, count)
+        forced = set(pinned_ids)
 
         results = collection.query(
             query_embeddings=[embedding],
@@ -78,7 +127,14 @@ class PreferenceScorer:
 
         for i, doc_id in enumerate(ids):
             meta = metadatas[i]
-            if meta.get("scope_type", "project") != scope_type:
+            st = meta.get("scope_type", "project")
+            if st == "path":
+                # v0.4 scopes: a path-scoped preference applies only where its glob matches the file
+                # being worked on, and there it is always included (it was written for that place)
+                if not (file_path and glob_match(meta.get("scope_path", ""), file_path)):
+                    continue
+                forced.add(doc_id)
+            elif st != scope_type:
                 continue
 
             # The collection metric is cosine (chroma_client refuses anything else),
@@ -123,8 +179,10 @@ class PreferenceScorer:
                 recency=recency,
             ))
 
-        scored.sort(key=lambda s: s.score, reverse=True)
-        top = scored[:top_k]
+        top = select_top(scored, top_k, forced)
+        for s in top:                      # a scoped preference is forced, not pinned by the developer
+            if s.preference.id not in pinned_ids:
+                s.pinned = False
 
         if top:
             top_ids = [s.preference.id for s in top]

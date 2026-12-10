@@ -11,6 +11,8 @@
   const saved = vscode.getState() || {};
   let items = [];
   let loaded = false;
+  let pinned = new Set();   // v0.4 F7: pinned preference ids
+  let checkable = {};       // v0.4 F2: preference id -> verifier tier
   let kind = saved.kind || 'all';
   let editingId = null;   // the card whose inline editor is open; kept across re-renders
   let draft = null;       // the editor's unsaved values, carried over when the list re-renders
@@ -57,7 +59,7 @@
     const shown = items
       .filter(i => kind === 'all' || i.kind === kind)
       .filter(i => !q || i.content.toLowerCase().includes(q) || (i.rationale || '').toLowerCase().includes(q) || i.category.includes(q))
-      .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      .sort((a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)) || (b.createdAt || '').localeCompare(a.createdAt || ''));
 
     if (!loaded) { listEl.innerHTML = '<div class="empty"><span class="spinner"></span></div>'; return; }
     if (items.length === 0) {
@@ -86,13 +88,18 @@
   function card(i) {
     const v = Math.max(0, Math.min(10, Number(i.importance) || 0));
     const isDec = i.kind === 'decision';
-    return '<article class="mem-card' + (isDec ? ' decision' : '') + '" id="m-' + esc(i.id) + '">'
+    const pin = !isDec && pinned.has(i.id);
+    return '<article class="mem-card' + (isDec ? ' decision' : '') + (pin ? ' pinned' : '') + '" id="m-' + esc(i.id) + '">'
       + '<div class="mem-icon"><span class="codicon codicon-' + (isDec ? 'law' : 'bookmark') + '"></span></div>'
       + '<div class="mem-main">'
-      + '<div class="mem-kind">' + (isDec ? 'Decision' : 'Preference') + '</div>'
+      + '<div class="mem-kind">' + (isDec ? 'Decision' : 'Preference')
+      + (pin ? '<span class="badge pin"><span class="codicon codicon-pinned"></span>Pinned</span>' : '')
+      + (checkable[i.id] ? '<span class="badge check" title="A verifier can check code against this preference (Check file)"><span class="codicon codicon-pass"></span>Checkable · ' + esc(checkable[i.id]) + '</span>' : '')
+      + '</div>'
       + (editingId === i.id ? editor(i) : '<div class="mem-content">' + esc(i.content) + '</div>'
       + (i.rationale && i.rationale !== i.content ? '<div class="mem-rationale"><span>Because</span> ' + esc(i.rationale) + '</div>' : ''))
       + '<div class="mem-meta"><span class="chip cat-' + esc(i.category) + '">' + esc(i.category) + '</span>'
+      + (i.scopePath ? '<span class="chip scope" title="Applies only to files matching this pattern"><span class="codicon codicon-folder"></span>' + esc(i.scopePath) + '</span>' : '')
       + '<span class="importance" title="Importance ' + v + ' of 10"><span class="bar"><i style="width:' + v * 10 + '%"></i></span>' + v + '/10</span>'
       + '<span class="ago" title="' + esc(parseTime(i.createdAt).toLocaleString()) + '">' + ago(i.createdAt) + '</span></div>'
       + '<div class="confirm" hidden><span>Delete this memory?</span>'
@@ -100,6 +107,7 @@
       + '<button class="btn secondary" data-action="cancel-delete">Cancel</button></div>'
       + '</div>'
       + '<div class="mem-actions">'
+      + (isDec ? '' : '<button class="icon-btn' + (pin ? ' on' : '') + '" data-action="pin" title="' + (pin ? 'Unpin' : 'Pin: always include in the prompt') + '" aria-label="Pin"><span class="codicon codicon-' + (pin ? 'pinned' : 'pin') + '"></span></button>')
       + '<button class="icon-btn" data-action="edit" title="Edit" aria-label="Edit"><span class="codicon codicon-edit"></span></button>'
       + '<button class="icon-btn" data-action="copy" data-text="' + esc(i.content) + '" title="Copy" aria-label="Copy"><span class="codicon codicon-copy"></span></button>'
       + '<button class="icon-btn" data-action="delete" title="Delete" aria-label="Delete"><span class="codicon codicon-trash"></span></button>'
@@ -177,6 +185,7 @@
     const cardEl = b.closest('.mem-card');
     switch (b.dataset.action) {
       case 'copy': vscode.postMessage({ type: 'copy', text: b.dataset.text }); break;
+      case 'pin': vscode.postMessage({ type: 'pin', id: cardEl.id.slice(2) }); break;
       case 'edit': openEditor(cardEl.id.slice(2)); break;
       case 'cancel-edit': closeEditor(); break;
       case 'delete': cardEl.querySelector('.confirm').hidden = false; break;
@@ -222,6 +231,8 @@
     }
     if (data.type === 'data') {
       items = data.items || [];
+      pinned = new Set(data.pinned || []);
+      checkable = data.checkable || {};
       loaded = true;
       if (editingId && !items.some(x => x.id === editingId)) { editingId = null; draft = null; }
       offlineEl.hidden = !!(data.connection && data.connection.connected);

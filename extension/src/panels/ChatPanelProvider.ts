@@ -2,7 +2,11 @@ import * as vscode from 'vscode';
 import * as api from '../api/client';
 import { guessCategory, parseCommand, COMMANDS } from '../commands/commandParser';
 import { MemoryService } from '../services/memoryService';
-import { ChatMessage, MemoryItem, UsedMemory } from '../types';
+import { ChatMessage, CheckRow, ConflictFinding, MemoryItem, PendingMemory, UsedMemory } from '../types';
+import { CheckRun, LibraryRule, RuleChecker, kindFor } from '../services/ruleChecker';
+import { recordUsage } from '../services/usage';
+import { Pins } from '../services/pins';
+import { CodeIndexer } from '../services/codeIndexer';
 import { generateId, toMemoryItems, webviewHtml } from '../utils/helpers';
 
 const SESSION_KEY = 'codiemind.sessionId';
@@ -16,13 +20,20 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
   private _ready = false;
   private _pending: unknown[] = [];
   private _sessionId: string;
+  private readonly _conflicts = new Map<string, ChatMessage>();
+  private readonly _usage: vscode.Memento;
 
   constructor(
     private readonly _extensionUri: vscode.Uri,
     private readonly _state: vscode.Memento,
-    private readonly _memory: MemoryService
+    private readonly _memory: MemoryService,
+    private readonly _rules: RuleChecker,
+    private readonly _pins: Pins,
+    private readonly _code: CodeIndexer,
+    private readonly _activeFile: () => string | null,
   ) {
     this._sessionId = _state.get<string>(SESSION_KEY) ?? this._newSessionId();
+    this._usage = _state;
     _memory.onDidChangeConnection(state => this._post({ type: 'connection', state }));
   }
 
@@ -55,6 +66,31 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
           break;
         case 'openMemories':
           await vscode.commands.executeCommand('codiemind.openMemories', data.id);
+          break;
+        case 'openCode': {
+          const root = vscode.workspace.workspaceFolders?.[0]?.uri;
+          if (root) {
+            const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(root, String(data.path ?? '')));
+            const line = Math.max(0, Number(data.line ?? 1) - 1);
+            await vscode.window.showTextDocument(doc, { selection: new vscode.Range(line, 0, line, 0), preview: true });
+          }
+          break;
+        }
+        case 'applyCode':
+          await vscode.commands.executeCommand('codiemind.applyCode', String(data.code ?? ''));
+          break;
+        case 'checkCode': {
+          const kind = kindFor(String(data.lang ?? '')) ?? 'ts';
+          await this.checkCode(String(data.code ?? ''), kind, 'Code block from the reply');
+          break;
+        }
+        case 'runCommand': {
+          const allowed = ['codiemind.ruleLibrary', 'codiemind.checkFile', 'codiemind.insights', 'codiemind.importRules', 'codiemind.exportRules'];
+          if (allowed.includes(String(data.command))) { await vscode.commands.executeCommand(String(data.command)); }
+          break;
+        }
+        case 'resolveConflict':
+          await this._resolveConflict(String(data.id ?? ''), String(data.action ?? ''));
           break;
         case 'checkConnection':
           await this._memory.checkHealth();
@@ -111,7 +147,169 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
       this._notice('Add the preference after the command, for example: @remember Always use arrow functions in TypeScript', 'warning');
       return;
     }
-    const resp = await api.remember({ content, category: guessCategory(content), scope_type: 'project' });
+    // v0.4 scopes: "@remember [src/web/**] Use fetch" applies only to matching files
+    const scoped = content.match(/^\[([^\]]+)\]\s*(.+)$/s);
+    const text = scoped ? scoped[2].trim() : content;
+    const pending: PendingMemory = { kind: 'preference', content: text, rationale: null, category: guessCategory(text),
+                                     scopePath: scoped ? scoped[1].trim() : null };
+    if (!pending.scopePath && await this._conflictFound(pending)) { return; }
+    await this._store(pending);
+  }
+
+  /**
+   * v0.4 F1: ask the backend whether the new memory contradicts or repeats a stored one. If it
+   * does, show a conflict card and wait for the developer; nothing is stored until they choose.
+   * A failed check never blocks saving (it is logged and the memory is stored as before).
+   */
+  private async _conflictFound(p: PendingMemory): Promise<boolean> {
+    let findings: ConflictFinding[] = [];
+    try {
+      const rationale = p.rationale && p.rationale !== p.content ? p.rationale : undefined;
+      const res = await api.checkMemory({ content: p.content, kind: p.kind, rationale });
+      findings = res.findings.map(f => ({
+        id: f.id, kind: f.kind, content: f.content, rationale: f.rationale,
+        relation: f.relation, reason: f.reason, source: f.source,
+      }));
+    } catch (err) {
+      console.warn('CodieMind: conflict check unavailable, saving without it', err);
+      return false;
+    }
+    if (!findings.length) { return false; }
+    const msg: ChatMessage = { id: generateId(), role: 'conflict', timestamp: now(), pending: p, findings, resolved: null };
+    this._conflicts.set(msg.id, msg);
+    this._add(msg);
+    return true;
+  }
+
+  private async _resolveConflict(id: string, action: string): Promise<void> {
+    const msg = this._conflicts.get(id);
+    if (!msg || msg.role !== 'conflict' || msg.resolved) { return; }
+    this._post({ type: 'thinking', on: true, label: 'Updating your memories' });
+    try {
+      if (action === 'replace') {
+        for (const f of msg.findings) {
+          if (f.relation === 'conflict' || f.relation === 'duplicate') { await api.forget(f.id); }
+        }
+        msg.resolved = 'replaced';
+      } else if (action === 'keep') {
+        msg.resolved = 'kept';
+      } else if (action === 'scope') {
+        const file = this._activeFile();
+        const guess = file && file.includes('/') ? file.slice(0, file.lastIndexOf('/')) + '/**' : 'src/**';
+        const glob = await vscode.window.showInputBox({
+          title: 'Scope the new preference to part of the project',
+          prompt: `"${msg.pending.content}" will apply only to files matching this pattern, and there it overrides the conflicting memory. Elsewhere the existing memory still applies.`,
+          value: guess, valueSelection: [0, guess.length],
+          validateInput: v => v.trim() ? null : 'Enter a path pattern such as src/web/**',
+        });
+        if (!glob) { this._post({ type: 'thinking', on: false }); return; }
+        msg.pending.scopePath = glob.trim();
+        msg.resolved = 'scoped';
+      } else {
+        msg.resolved = 'cancelled';
+      }
+      this._post({ type: 'update', message: msg });
+      this._conflicts.delete(id);
+      if (msg.resolved !== 'cancelled') { await this._store(msg.pending); }
+      else { await this._memory.refresh(false); }
+    } catch (err) {
+      this._addError(err, msg.pending.content);
+    } finally {
+      this._post({ type: 'thinking', on: false });
+    }
+  }
+
+  /** v0.4 F3: add rules from the library; each goes through the conflict check like @remember. */
+  public async addFromLibrary(rules: LibraryRule[]): Promise<void> {
+    await this.addMany(
+      rules.map(r => ({ kind: 'preference', content: r.title, rationale: null, category: r.category, ruleId: r.id })),
+      `Add ${rules.length} ${rules.length === 1 ? 'rule' : 'rules'} from the rule library`,
+      'from the rule library',
+    );
+  }
+
+  /**
+   * Store several memories at once (rule library, rule-file import). All are checked against the
+   * stored memories first, five at a time; the clean ones are saved, each conflicting one gets
+   * its own card and waits for the developer.
+   */
+  public async addMany(items: PendingMemory[], echo: string, from: string): Promise<{ saved: number; held: number }> {
+    await vscode.commands.executeCommand(`${ChatPanelProvider.viewType}.focus`);
+    this._post({ type: 'echoUser', text: echo });
+    this._post({ type: 'thinking', on: true, label: `Checking ${items.length} rules against your memories` });
+    let saved = 0;
+    let held = 0;
+    try {
+      const flags = new Array<boolean>(items.length);
+      let next = 0;
+      const worker = async () => {
+        while (next < items.length) {
+          const i = next++;
+          flags[i] = await this._conflictFound(items[i]);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(5, items.length) }, worker));
+      for (let i = 0; i < items.length; i++) {
+        if (flags[i]) { held++; continue; }
+        await this._store(items[i], true);
+        saved++;
+      }
+      await this._memory.refresh(false);
+      const checkable = items.filter(p => p.ruleId).length;
+      this._notice(`${saved} of ${items.length} rules saved ${from}${held ? `; ${held} conflict with your memories and wait for your choice above` : ''}.`
+        + (checkable ? ` ${checkable} can be checked in the editor with "Check file".` : ''), 'info');
+    } catch (err) {
+      this._addError(err, '');
+    } finally {
+      this._post({ type: 'thinking', on: false });
+    }
+    return { saved, held };
+  }
+
+  /** v0.4 F2: run the verifiers of every checkable preference on some code and show a check card. */
+  public async checkCode(code: string, kind: 'ts' | 'tsx' | 'js' | 'jsx', title: string): Promise<CheckRun | undefined> {
+    await this._memory.refresh(false);
+    if (!this._rules.checkable(this._memory.items).length) {
+      this._add({ id: generateId(), role: 'check', timestamp: now(), title, ms: 0, rows: [], malformed: null, noRules: true });
+      return undefined;
+    }
+    this._post({ type: 'thinking', on: true, label: 'Running your rules through the verifiers' });
+    try {
+      const run = await this._rules.check(code, kind, this._memory.items);
+      const rows: CheckRow[] = run.results.map(r => ({
+        memoryId: r.memory.id, title: r.memory.content, tier: r.rule.tier, outcome: r.outcome,
+        lines: r.evidence.filter(e => e.violates).map(e => ({ line: e.line, text: e.text.split('\n')[0].slice(0, 90) })),
+      }));
+      this._add({ id: generateId(), role: 'check', timestamp: now(), title, ms: run.ms, rows, malformed: run.malformed, noRules: false });
+      return run;
+    } catch (err) {
+      this._addError(err, '');
+      return undefined;
+    } finally {
+      this._post({ type: 'thinking', on: false });
+    }
+  }
+
+  /** Store a preference or decision and show the saved card. */
+  private async _store(p: PendingMemory, quiet = false): Promise<void> {
+    if (p.kind === 'decision') {
+      const resp = await api.decide({ content: p.content, rationale: p.rationale || p.content });
+      await this._memory.refresh(false);
+      this._add({
+        id: generateId(), role: 'event', kind: 'decided', timestamp: now(),
+        item: this._memory.find(resp.id) ?? {
+          id: resp.id, kind: 'decision', content: resp.content, rationale: resp.rationale, category: 'architecture',
+          scopeType: resp.scope_type, importance: resp.importance, source: 'explicit', createdAt: resp.created_at,
+        },
+      });
+      return;
+    }
+    const resp = await api.remember({
+      content: p.content, category: p.category,
+      ...(p.scopePath ? { scope_type: 'path', scope_path: p.scopePath } : { scope_type: 'project' }),
+    });
+    if (p.ruleId) { await this._rules.link(resp.id, p.ruleId); }
+    if (quiet) { return; }
     await this._memory.refresh(false);
     this._add({
       id: generateId(), role: 'event', kind: 'remembered', timestamp: now(),
@@ -127,15 +325,9 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
       this._notice('Add the decision after the command, for example: @decide Use axios for HTTP requests because it supports interceptors', 'warning');
       return;
     }
-    const resp = await api.decide({ content, rationale: rationale || content });
-    await this._memory.refresh(false);
-    this._add({
-      id: generateId(), role: 'event', kind: 'decided', timestamp: now(),
-      item: this._memory.find(resp.id) ?? {
-        id: resp.id, kind: 'decision', content: resp.content, rationale: resp.rationale, category: 'architecture',
-        scopeType: resp.scope_type, importance: resp.importance, source: 'explicit', createdAt: resp.created_at,
-      },
-    });
+    const pending: PendingMemory = { kind: 'decision', content, rationale: rationale || content, category: 'architecture' };
+    if (await this._conflictFound(pending)) { return; }
+    await this._store(pending);
   }
 
   private async _forget(keyword: string): Promise<void> {
@@ -143,7 +335,7 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
       this._notice('Add a keyword after the command, for example: @forget arrow functions', 'warning');
       return;
     }
-    const items = toMemoryItems(await api.listMemories('project'));
+    const items = toMemoryItems(await api.listMemories('all'));
     const match = items.find(m => m.content.toLowerCase().includes(keyword.toLowerCase()));
     if (!match) {
       this._notice(`No stored memory contains "${keyword}".`, 'info');
@@ -159,7 +351,7 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private async _showMemories(): Promise<void> {
-    const items = toMemoryItems(await api.listMemories('project'));
+    const items = toMemoryItems(await api.listMemories('all'));
     void this._memory.refresh(false);
     this._add({ id: generateId(), role: 'memories', items, timestamp: now() });
   }
@@ -184,7 +376,17 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
   }
 
   private async _chat(query: string): Promise<void> {
-    const resp = await api.chat({ query: query.slice(0, MAX_QUERY_CHARS), session_id: this._sessionId });
+    const prefIds = new Set(this._memory.items.filter(m => m.kind === 'preference').map(m => m.id));
+    const pinned = this._pins.ids().filter(id => prefIds.has(id));
+    const filePath = this._activeFile();
+    const useCode = this._code.chunks > 0 && vscode.workspace.getConfiguration('codiemind').get<boolean>('codeMemory.enabled', true);
+    const resp = await api.chat({
+      query: query.slice(0, MAX_QUERY_CHARS), session_id: this._sessionId,
+      ...(filePath ? { file_path: filePath } : {}),
+      ...(pinned.length ? { pinned_preference_ids: pinned } : {}),
+      ...(useCode && this._code.workspace ? { code_workspace: this._code.workspace } : {}),
+    });
+    const why = new Map((resp.retrieval ?? []).map(r => [r.id, r]));
     // Retrieved = every memory id the assembler wrote into the prompt slots.
     // Cited = the ids the model echoed back in its reply (the backend's applied_*_ids).
     const retrieved = new Set<string>();
@@ -198,9 +400,17 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
     const used: UsedMemory[] = ids
       .map(id => this._memory.find(id))
       .filter((m): m is MemoryItem => !!m)
-      .map(m => ({ ...m, cited: cited.has(m.id) }))
+      .map(m => {
+        const w = why.get(m.id);
+        return { ...m, cited: cited.has(m.id), ...(w ? { why: { score: w.score, relevance: w.relevance, importance: w.importance, recency: w.recency, pinned: w.pinned } } : {}) };
+      })
       .sort((x, y) => Number(y.cited) - Number(x.cited));
-    this._add({ id: generateId(), role: 'assistant', text: resp.text, usedMemories: used, timestamp: now() });
+    this._add({
+      id: generateId(), role: 'assistant', text: resp.text, usedMemories: used, timestamp: now(), filePath,
+      code: (resp.code_chunks ?? []).map(c => ({ path: c.path, name: c.name, kind: c.kind, start: c.start, end: c.end, similarity: c.similarity })),
+      overridden: (resp.overridden ?? []).map(o => ({ content: o.content, byContent: o.by_content, scopePath: o.scope_path })),
+    });
+    await recordUsage(this._usage, used.map(u => ({ id: u.id, cited: u.cited })));
   }
 
   private _notice(text: string, tone: 'info' | 'warning'): void {
@@ -263,6 +473,9 @@ export class ChatPanelProvider implements vscode.WebviewViewProvider {
       <button class="quick-chip" data-cmd="@remember "><span class="codicon codicon-bookmark"></span>Remember</button>
       <button class="quick-chip" data-cmd="@decide "><span class="codicon codicon-law"></span>Decide</button>
       <button class="quick-chip" data-cmd="@memories"><span class="codicon codicon-database"></span>Memories</button>
+      <button class="quick-chip" data-run="codiemind.ruleLibrary"><span class="codicon codicon-library"></span>Rule library</button>
+      <button class="quick-chip" data-run="codiemind.checkFile"><span class="codicon codicon-pass"></span>Check file</button>
+      <button class="quick-chip" data-run="codiemind.insights"><span class="codicon codicon-graph"></span>Insights</button>
       <button class="quick-chip" data-cmd="@context"><span class="codicon codicon-layers"></span>Last prompt</button>
       <button class="quick-chip" data-cmd="@help"><span class="codicon codicon-question"></span>Help</button>
     </div>

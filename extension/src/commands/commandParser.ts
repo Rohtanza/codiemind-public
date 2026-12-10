@@ -6,7 +6,7 @@ export interface ParsedCommand {
 
 /** Commands shown in the chat's @ menu, in display order. */
 export const COMMANDS = [
-  { name: '@remember', args: '<preference>', description: 'Store a coding preference' },
+  { name: '@remember', args: '[src/web/**] <preference>', description: 'Store a coding preference; an optional [path pattern] scopes it to part of the project' },
   { name: '@decide', args: '<decision> because <reason>', description: 'Record a project decision' },
   { name: '@forget', args: '<keyword>', description: 'Remove a stored memory' },
   { name: '@memories', args: '', description: 'List stored memories' },

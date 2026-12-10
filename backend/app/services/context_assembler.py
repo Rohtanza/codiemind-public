@@ -55,7 +55,9 @@ def _build_preferences_block(
     lines: list[tuple[float, str]] = []
     for sp in scored:
         p = sp.preference
-        line = f"- [pref:{p.id}] (importance {p.importance}/10, category {p.category}) {p.content}"
+        scope = (f", applies to {p.scope_path} and overrides project-wide preferences there"
+                 if getattr(p, "scope_type", "project") == "path" and p.scope_path else "")
+        line = f"- [pref:{p.id}] (importance {p.importance}/10, category {p.category}{scope}) {p.content}"
         lines.append((sp.score, line))
 
     block = "\n".join(line for _, line in lines)
@@ -166,6 +168,22 @@ CLOSING_INSTRUCTION_MIDDLE = (
 
 PREFS_MOVED_PLACEHOLDER = "(preferences moved to slot 4 — baseline experiment)"
 
+CLOSING_WITH_CODE = (
+    "Answer slot 6 above, applying the preferences in slot 2 and decisions in "
+    "slot 3 exactly. Slot 4 shows existing code from this project: reuse its names, types and "
+    "helpers instead of inventing new ones. When you apply a preference or decision, cite its id in "
+    "brackets, like [pref:abc-123] or [dec:def-456], after the relevant code "
+    "block or sentence."
+)
+
+
+def _build_code_block(chunks: list, budget_tokens: int) -> str:
+    """v0.4 Code Memory: the closest project code, most similar first, dropped from the end to fit."""
+    parts = [f"--- {c.path} :: {c.kind} {c.name} (lines {c.start}-{c.end})\n{c.text}" for c in chunks]
+    while parts and _estimate_tokens("\n\n".join(parts)) > budget_tokens:
+        parts.pop()
+    return "\n\n".join(parts) if parts else SLOT4_PLACEHOLDER
+
 
 def assemble(
     user_query: str,
@@ -174,6 +192,7 @@ def assemble(
     history: list[tuple[str, str]],
     place_preferences_in_slot: int = 2,
     static_preferences: str | None = None,
+    code_chunks: list | None = None,
 ) -> AssembledPrompt:
     """Build the six-slot prompt and return the assembled result.
 
@@ -207,6 +226,10 @@ def assemble(
         slot2_content = prefs_block
         slot4_content = SLOT4_PLACEHOLDER
         closing = CLOSING_INSTRUCTION
+        if code_chunks:                                   # v0.4 Code Memory (absent: unchanged)
+            slot4_content = _build_code_block(code_chunks, settings.slot_code_context_budget)
+            if slot4_content != SLOT4_PLACEHOLDER:
+                closing = CLOSING_WITH_CODE
     else:
         slot2_content = PREFS_MOVED_PLACEHOLDER
         slot4_content = prefs_block
@@ -224,7 +247,7 @@ def assemble(
     )
 
     slot2_tokens = _estimate_tokens(slot2_content) if place_preferences_in_slot == 2 else 0
-    slot4_tokens = _estimate_tokens(slot4_content) if place_preferences_in_slot == 4 else 0
+    slot4_tokens = _estimate_tokens(slot4_content) if (place_preferences_in_slot == 4 or code_chunks) else 0
 
     slots = [
         SlotContent(name="User Query", tokens=_estimate_tokens(query_truncated), content=query_truncated),

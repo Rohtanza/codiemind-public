@@ -432,3 +432,63 @@ body.vscode-light .hljs-title, body.vscode-light .hljs-title.function_ { color: 
 body.vscode-light .hljs-title.class_ { color: #267f99; }
 body.vscode-light .hljs-params, body.vscode-light .hljs-variable, body.vscode-light .hljs-attr { color: #001080; }
 body.vscode-light .hljs-meta, body.vscode-light .hljs-symbol { color: #af00db; }
+
+/* v0.4 F1: conflict and duplicate card */
+.conflict-card { border-color: var(--cm-warning); }
+.conflict-card .card-title .codicon { color: var(--cm-warning); }
+.conflict-card.dup { border-color: var(--cm-border); }
+.conflict-card.dup .card-title .codicon { color: var(--cm-muted); }
+.cr-new > span, .cr-kind { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--cm-muted); }
+.conflict-row { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--cm-border); }
+.cr-head { display: flex; align-items: center; gap: 6px; }
+.cr-head .link-btn { margin-left: auto; }
+.conflict-row.conflict .cr-head .codicon { color: var(--cm-warning); }
+.cr-reason { display: flex; gap: 6px; font-size: 12px; color: var(--cm-muted); }
+.cr-reason .codicon { font-size: 13px; margin-top: 1px; }
+.conflict-done { display: flex; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; font-weight: 600; }
+.conflict-done.replaced .codicon, .conflict-done.kept .codicon { color: var(--cm-accent); }
+.conflict-done.cancelled { color: var(--cm-muted); }
+
+/* v0.4 F2: rule check card */
+.check-sum { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; margin: 2px 0 8px; }
+.check-sum .ok { color: var(--cm-accent); font-weight: 600; }
+.check-sum .bad { color: var(--cm-error); font-weight: 600; }
+.check-sum .na, .check-sum .ms { color: var(--cm-muted); }
+.check-sum .ms { margin-left: auto; }
+.check-row { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--cm-border); }
+.check-row > .codicon { margin-top: 2px; }
+.check-row.satisfied > .codicon { color: var(--cm-accent); }
+.check-row.violated > .codicon { color: var(--cm-error); }
+.check-row.not_applicable > .codicon, .check-row.error > .codicon { color: var(--cm-muted); }
+.cr-body { flex: 1; min-width: 0; }
+.cr-title .tier { font-size: 10px; padding: 0 5px; border: 1px solid var(--cm-border); border-radius: 8px; color: var(--cm-muted); }
+.cr-line { display: flex; gap: 6px; font-size: 11.5px; margin-top: 3px; }
+.cr-line span { color: var(--cm-error); white-space: nowrap; }
+.cr-line code { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cr-more { font-size: 11px; color: var(--cm-muted); }
+.cr-out { font-size: 11px; color: var(--cm-muted); white-space: nowrap; }
+.check-row.violated .cr-out { color: var(--cm-error); font-weight: 600; }
+
+/* v0.4 F6: why-this-memory popover on chips */
+.chip-wrap { position: relative; display: inline-flex; }
+.chip-wrap .why { display: none; position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 20; width: 310px; padding: 10px 12px;
+  background: var(--vscode-editorHoverWidget-background, var(--cm-card)); border: 1px solid var(--vscode-editorHoverWidget-border, var(--cm-border));
+  border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); font-size: 12px; }
+.chip-wrap:hover .why { display: block; }
+.why-head { font-weight: 600; margin-bottom: 6px; }
+.why-row { display: grid; grid-template-columns: 78px 1fr 86px; gap: 6px; align-items: center; margin: 3px 0; }
+.why-bar { height: 6px; border-radius: 4px; background: var(--cm-hover); overflow: hidden; }
+.why-bar i { display: block; height: 100%; background: var(--cm-accent); }
+.why-num { color: var(--cm-muted); text-align: right; font-family: var(--cm-mono); font-size: 11px; white-space: nowrap; }
+.why-total { margin-top: 6px; font-weight: 600; } .why-total span { font-weight: 400; color: var(--cm-muted); }
+.why-note { color: var(--cm-muted); margin: 2px 0 6px; } .why-note.pin { color: var(--cm-accent); display: flex; gap: 4px; align-items: center; }
+.mem-chip.pinned { border-color: var(--cm-accent-line); }
+.chip-wrap.below .why { bottom: auto; top: calc(100% + 6px); }
+
+/* v0.4 Code Memory and scopes */
+.used.code .used-label { color: var(--cm-muted); }
+.mem-chip.code .codicon { color: var(--vscode-symbolIcon-functionForeground, var(--cm-accent)); }
+.overrides { margin: 6px 0 0; }
+.override { display: flex; gap: 6px; font-size: 12px; color: var(--cm-muted); align-items: flex-start; }
+.override .codicon { color: var(--cm-accent); margin-top: 2px; }
+.override b { color: var(--vscode-foreground); font-weight: 600; }

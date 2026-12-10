@@ -82,8 +82,10 @@
       + '<div class="code-head"><span class="lang">' + escapeHtml(label) + '</span>'
       + '<div class="code-actions">'
       + '<button class="icon-btn" data-action="copy" title="Copy" aria-label="Copy code"><span class="codicon codicon-copy"></span></button>'
+      + '<button class="icon-btn" data-action="apply" title="Apply to the open file (review as a diff first)" aria-label="Apply with diff"><span class="codicon codicon-diff"></span></button>'
       + '<button class="icon-btn" data-action="insert" title="Insert at cursor" aria-label="Insert at cursor"><span class="codicon codicon-insert"></span></button>'
       + '<button class="icon-btn" data-action="newfile" title="Open in new file" aria-label="Open in new file"><span class="codicon codicon-new-file"></span></button>'
+      + (/^(ts|tsx|typescript|js|jsx|javascript)$/i.test(lang || '') ? '<button class="icon-btn" data-action="checkcode" title="Check against my preferences" aria-label="Check against my preferences"><span class="codicon codicon-pass"></span></button>' : '')
       + '</div></div>'
       + '<pre><code class="hljs">' + highlight(code, lang) + '</code></pre></div>';
   }
